@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble site/index.html: one file with the icon, photograph and the
+"""Assemble site/index.html: one file with the icon, font and the
 source zip inlined, so it works wherever it is hosted (including inside an
 embed, where a file beside the page cannot be reached).
 
@@ -24,7 +24,9 @@ def b64(path):
     return base64.b64encode(path.read_bytes()).decode()
 
 page = (here / "src" / "index.src.html").read_text()
-for key, value in {"ICON": b64(here / "assets" / "icon-192.png"), "DESK": b64(here / "assets" / "desk-clean.jpg"),
+for key, value in {"ICON": b64(here / "assets" / "icon-192.png"),
+                   "FONT": b64(here / "assets/fonts/HostGrotesk.woff2"),
+                   "SHORT": ".".join(VERSION.split(".")[:2]),
                    "ZIP": b64(here / SOURCE), "EMAIL": EMAIL, "REPO": repo, "SOURCE": SOURCE, "SRCDIR": SRCDIR, "APP": APP}.items():
     page = page.replace("{{" + key + "}}", value)
 assert "{{" not in page, "an unfilled placeholder is left"

@@ -295,7 +295,7 @@ footer a { color: #fff; }
     <div class="wrap get">
       <div>
         <h2>Install it free</h2>
-        <p class="sub">Version 0.1 for macOS 13 or later, Intel and Apple silicon. Free and open source under the MIT licence.</p>
+        <p class="sub">Version 0.2 for macOS 13 or later, Intel and Apple silicon. Free and open source under the MIT licence.</p>
 <pre><span class="c"># install</span>
 npm install -g opticensus
 
@@ -311,15 +311,17 @@ opticensus schedule install
 <span class="c"># the list for a client or an auditor</span>
 opticensus export --csv -o ai-register.csv</pre>
         <p class="fine">The npm package is the compiled tool and nothing else: no install script, nothing fetched at install time. Run <code>opticensus reads</code> for the full list of what it reads. The hourly scan is removed with <code>opticensus schedule uninstall</code>.</p>
+        <p class="fine"><strong>Prefer an app?</strong> OptiCensus for the menu bar shows the register, lets you allow or refuse each item with a click, and tells you when something new arrives. It is signed and notarised by Opticell Limited, and the command-line tool is inside it.</p>
         <div class="actions">
+          <a class="button" href="{{APP}}" target="_blank" rel="noopener">Download the menu-bar app</a>
           <a class="button quiet" data-repo hidden href="#" target="_blank" rel="noopener">See the code on GitHub</a>
         </div>
       </div>
       <div class="tile">
         <h3>Rather build it yourself?</h3>
         <p>Read the source first and build it on your own Mac with Swift. The zip holds the same code the npm package is built from.</p>
-<pre>unzip opticensus-0.1.4-src.zip
-cd opticensus-0.1.4
+<pre>unzip {{SOURCE}}
+cd {{SRCDIR}}
 swift build -c release</pre>
         <div class="actions">
           <a class="button" data-source href="#get">Download the source (zip)</a>
@@ -331,7 +333,7 @@ swift build -c release</pre>
 
 <footer>
   <div class="wrap">
-    <span>OptiCensus 0.1 by Opticell Limited. Free and open source, for macOS. Works with <a href="https://www.opticell-limited.com/workflow" target="_top">WorkFlow</a>.</span>
+    <span>OptiCensus 0.2 by Opticell Limited. Free and open source, for macOS. Works with <a href="https://www.opticell-limited.com/workflow" target="_top">WorkFlow</a>.</span>
     <span data-contact></span>
   </div>
 </footer>

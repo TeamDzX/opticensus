@@ -11,6 +11,14 @@ allowed it, and what changed since you last looked.
   \(Product.command) allow ITEM [--until YYYY-MM-DD] [--reason TEXT] [--by NAME] [--all]
   \(Product.command) deny ITEM [--reason TEXT] [--by NAME] [--all]
   \(Product.command) clear ITEM [--all]            Remove a decision
+  \(Product.command) suggest                       Suggest an answer for each undecided item, from what you
+                                       have already allowed and refused. A suggestion never decides
+  \(Product.command) suggest ITEM allow|deny|clear [--until YYYY-MM-DD] [--reason TEXT] [--by NAME]
+                                       Record a suggestion (how an assistant offers one)
+  \(Product.command) suggest --ask COMMAND [--as NAME] [--save]
+                                       Ask an assistant: COMMAND gets the undecided items on its
+                                       standard input (names, paths, versions) and answers in JSON.
+                                       --save: ask it at every scan too. `suggest --ask off` stops that
   \(Product.command) refused [KIND] [--json]       Everything refused: by whom, when, why, and how to change it
   \(Product.command) allowed [KIND] [--json]       Everything allowed, the same way
   \(Product.command) export [--csv] [-o FILE]      The whole register, JSON unless --csv
@@ -76,9 +84,15 @@ func run() throws {
 
     switch command {
     case "scan":
-        let events = Engine.scan(env: env, signatures: signatures, register: &register)
+        var events = Engine.scan(env: env, signatures: signatures, register: &register)
+        events += Suggest.applyRules(register: &register, now: now)
+        var askProblem: String?
+        if let asker = Suggest.Asker.load(store) {
+            do { events += try Suggest.ask(asker, register: &register, now: now) } catch { askProblem = "\(error)" }
+        }
         try store.save(register, appending: events)
         let synced = fixture == nil ? try syncWorkFlow(store: store, register: &register, events: events, now: now) : nil
+        if let askProblem, !json { FileHandle.standardError.write(Data(("Suggestions: " + askProblem + "\n").utf8)) }
         if json {
             print(String(decoding: try JSONEncoder.report.encode(events + (synced?.decisions ?? [])), as: UTF8.self))
         } else {
@@ -138,6 +152,55 @@ func run() throws {
                                    now: now, register: &register)
         try store.save(register, appending: events)
         print(Report.events(events))
+        if fixture == nil, let synced = try syncWorkFlow(store: store, register: &register, events: [], now: now) {
+            print(synced.summary)
+        }
+
+    case "suggest":
+        let until = try day("--until", endOfDay: true)
+        let reason = try option("--reason") ?? ""
+        let by = try option("--by")
+        let ask = try option("--ask")
+        let asName = try option("--as")
+        let save = flag("--save")
+        let all = flag("--all")
+        var events: [Event] = []
+        if let ask {
+            if ask == "off" {
+                Suggest.Asker.remove(store)
+                print("No assistant is asked at a scan any more.")
+                return
+            }
+            let asker = Suggest.Asker(command: ask, name: asName ?? ask.split(separator: " ").first.map { URL(fileURLWithPath: String($0)).lastPathComponent } ?? "an assistant")
+            do { events = try Suggest.ask(asker, register: &register, now: now) } catch let e as Suggest.AskError { throw Fail(message: e.description) }
+            if save {
+                try asker.save(store)
+                print("\(asker.name) is asked at every scan from now on (`\(Product.command) suggest --ask off` stops it).")
+            }
+        } else if let selector = args.first {
+            guard args.count > 1 else { throw Fail(message: "Say what to suggest: allow, deny or clear.") }
+            let items = try Engine.select(selector, in: register, all: all)
+            switch args[1] {
+            case "clear":
+                Suggest.clear(keys: items.map(\.key), register: &register)
+                try store.save(register, appending: [])
+                print("Suggestion removed from \(items.count) item\(items.count == 1 ? "" : "s").")
+                return
+            case "allow", "deny":
+                for item in items {
+                    events += Suggest.record(Suggestion(state: args[1] == "allow" ? .allowed : .denied, until: args[1] == "allow" ? until : nil,
+                                                        by: by ?? NSUserName(), reason: reason, at: now, fingerprint: item.fingerprint),
+                                             on: item.key, register: &register, now: now)
+                }
+            default:
+                throw Fail(message: "A suggestion is allow, deny or clear, not \"\(args[1])\".")
+            }
+        } else {
+            events = Suggest.applyRules(register: &register, now: now)
+        }
+        try store.save(register, appending: events)
+        print(events.isEmpty ? "No new suggestions." : Report.events(events))
+        if !events.isEmpty { print("A suggestion decides nothing. `\(Product.command) show` lists them; allow or deny as usual.") }
         if fixture == nil, let synced = try syncWorkFlow(store: store, register: &register, events: [], now: now) {
             print(synced.summary)
         }
@@ -229,14 +292,8 @@ func run() throws {
     }
 }
 
-/// When linked, hand the person's replies in and the new items out. Decisions
-/// taken from WorkFlow are saved with the register.
 func syncWorkFlow(store: Store, register: inout Register, events: [Event], now: Date) throws -> WorkFlow.Outcome? {
-    guard var link = WorkFlow.Link.load(store) else { return nil }
-    let outcome = WorkFlow.sync(link: &link, register: &register, events: events, now: now)
-    try link.save(store)
-    try store.save(register, appending: outcome.decisions)
-    return outcome
+    try WorkFlow.syncIfLinked(store: store, register: &register, events: events, now: now)
 }
 
 extension JSONEncoder {

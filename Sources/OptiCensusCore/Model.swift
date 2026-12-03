@@ -58,6 +58,22 @@ public struct Verdict: Codable, Equatable {
     public var fingerprint: String
 }
 
+/// What an assistant, or the built-in rules, would answer for an item, and
+/// why. Never a decision: a person takes it or does not.
+public struct Suggestion: Codable, Equatable {
+    public var state: Verdict.State
+    public var until: Date?
+    public var by: String
+    public var reason: String
+    public var at: Date
+    /// The item's fingerprint when it was suggested; a changed item drops it.
+    public var fingerprint: String
+
+    public init(state: Verdict.State, until: Date? = nil, by: String, reason: String, at: Date, fingerprint: String) {
+        self.state = state; self.until = until; self.by = by; self.reason = reason; self.at = at; self.fingerprint = fingerprint
+    }
+}
+
 public enum Status: String, Codable, CaseIterable {
     case needsDecision, unexpected, allowed, notAllowed
 
@@ -85,6 +101,16 @@ public struct Item: Codable {
     public var present: Bool
     public var verdict: Verdict?
     public var goneReported: Bool = false
+    public var suggestion: Suggestion?
+
+    /// The suggestion, while it still speaks about the item as it is now and
+    /// no decision has been made since.
+    public func currentSuggestion(now: Date) -> Suggestion? {
+        guard let s = suggestion, s.fingerprint == fingerprint else { return nil }
+        if let v = verdict, v.at >= s.at { return nil }
+        let st = status(now: now)
+        return st == .needsDecision || st == .unexpected ? s : nil
+    }
 
     /// Six characters to type instead of the key.
     public var id: String { String(OptiCensusCore.fingerprint([key]).prefix(6)) }
@@ -132,7 +158,7 @@ public struct Item: Codable {
 
 public struct Event: Codable {
     public enum EventType: String, Codable {
-        case new, changed, updated, exposed, back, gone, allowed, denied, cleared
+        case new, changed, updated, exposed, back, gone, allowed, denied, cleared, suggested
     }
     public var at: Date
     public var type: EventType

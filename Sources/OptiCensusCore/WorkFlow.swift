@@ -39,6 +39,8 @@ public enum WorkFlow {
             /// Proposal code -> "allow" or "deny", for the cards on this task.
             public var cards: [String: String]?
             public var cardsAt: Date?
+            /// When the suggestion on the current card was made (nil: the card has none).
+            public var cardSuggestionAt: Date?
         }
         public var bridge: String
         public var project = WorkFlow.agentName
@@ -89,7 +91,7 @@ public enum WorkFlow {
 
     public struct Outcome {
         public var created = 0, carded = 0, commented = 0, closed = 0, waiting = 0, reviews = 0, flagged = 0
-        public var setUp = false, registerFiled = false
+        public var setUp = false, registerFiled = false, decisionCards = false
         public var decisions: [Event] = []
         public var problems: [String] = []
 
@@ -99,7 +101,7 @@ public enum WorkFlow {
             if created > 0 { parts.append("\(created) task\(created == 1 ? "" : "s") sent" + (reviews > 0 ? " (\(reviews) to review an allowance)" : "")) }
             if flagged > 0 { parts.append("\(flagged) put in My Day") }
             if registerFiled { parts.append("register document updated") }
-            if carded > 0 { parts.append("Allow and Refuse cards on \(carded) task\(carded == 1 ? "" : "s")") }
+            if carded > 0 { parts.append((decisionCards ? "decision cards" : "Allow and Refuse cards") + " on \(carded) task\(carded == 1 ? "" : "s")") }
             if !decisions.isEmpty { parts.append("\(decisions.count) decision\(decisions.count == 1 ? "" : "s") taken from WorkFlow") }
             if commented > 0 { parts.append("\(commented) comment\(commented == 1 ? "" : "s") posted") }
             if closed > 0 { parts.append("\(closed) task\(closed == 1 ? "" : "s") closed") }
@@ -131,6 +133,16 @@ public enum WorkFlow {
     /// This Mac's name as people know it ("Alex's MacBook Pro").
     public static func machineName() -> String {
         Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    }
+
+    /// When linked, hand the person's replies in and the new items out, and
+    /// save both. Decisions taken from WorkFlow are saved with the register.
+    public static func syncIfLinked(store: Store, register: inout Register, events: [Event], now: Date) throws -> Outcome? {
+        guard var link = Link.load(store) else { return nil }
+        let outcome = sync(link: &link, register: &register, events: events, now: now)
+        try link.save(store)
+        try store.save(register, appending: outcome.decisions)
+        return outcome
     }
 
     static func day(_ d: Date) -> String {
@@ -302,16 +314,21 @@ public enum WorkFlow {
         let carding = Set((link.pendingCards ?? [:]).values.compactMap { $0.split(separator: "|", maxSplits: 1).last.map(String.init) })
         for key in link.tasks.keys.sorted() {
             guard var t = link.tasks[key], !t.closed, !carding.contains(key), let item = register.items[key] else { continue }
-            if let at = t.cardsAt, now.timeIntervalSince(at) < cardLifetime { continue }
+            let suggestion = item.currentSuggestion(now: now)
+            // A suggestion made after the card went up earns a fresh card that carries it.
+            let newSuggestion = useDecisionCards && suggestion != nil && suggestion?.at != t.cardSuggestionAt
+            if let at = t.cardsAt, now.timeIntervalSince(at) < cardLifetime, !newSuggestion { continue }
             let onMac = link.isTeam ? " on \(link.machine ?? "this Mac")" : ""
             let reviewing = item.verdict?.state == .allowed && item.verdict?.until != nil
             if useDecisionCards {
                 let question = reviewing ? "Keep allowing \(item.name)\(onMac)?" : "Allow \(item.name)\(onMac)?"
-                let id = send("ask_decision", ["taskID": t.taskID, "text": question,
-                                               "reason": item.why(now: now).prefix(1).uppercased() + item.why(now: now).dropFirst() + "."])
+                var detail = item.why(now: now).prefix(1).uppercased() + item.why(now: now).dropFirst() + "."
+                if let suggestion { detail += "\n" + Suggest.cardLine(suggestion) }
+                let id = send("ask_decision", ["taskID": t.taskID, "text": question, "reason": detail])
                 link.pendingCards = (link.pendingCards ?? [:]).merging([id: "decision|\(key)"]) { _, new in new }
-                t.cards = [:]; t.cardsAt = now
-                out.carded += 1
+                // Keep the codes of earlier cards: an answer on one of them still counts.
+                t.cards = t.cards ?? [:]; t.cardsAt = now; t.cardSuggestionAt = suggestion?.at
+                out.carded += 1; out.decisionCards = true
                 link.tasks[key] = t
                 continue
             }
@@ -385,7 +402,8 @@ public enum WorkFlow {
         if link.registerDoc != false, link.pendingDoc == nil {
             let state = register.sorted().map { i in
                 [i.key, i.status(now: now).rawValue, i.verdict?.state.rawValue ?? "", i.verdict?.until.map(Format.day) ?? "",
-                 i.verdict?.reason ?? "", i.fingerprint, i.present ? "1" : "0"].joined(separator: "|")
+                 i.verdict?.reason ?? "", i.fingerprint, i.present ? "1" : "0",
+                 i.currentSuggestion(now: now).map(Suggest.line) ?? ""].joined(separator: "|")
             }
             let hash = fingerprint(state)
             if hash != link.registerHash {

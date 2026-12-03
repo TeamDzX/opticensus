@@ -11,3 +11,4 @@ npm/bin/
 npm/README.md
 npm/LICENSE
 npm/*.tgz
+build/

@@ -378,6 +378,44 @@ final class WorkFlowTests: XCTestCase {
         XCTAssertEqual(try inbox().filter { $0["op"] as? String == "propose" }.count, 4)
     }
 
+    // MARK: suggestions on the card (0.2.0)
+
+    func testTheCardCarriesTheSuggestion() throws {
+        try announceDecisionCards()
+        let key = "mcp:claude-code:user:files"
+        _ = Suggest.record(Suggestion(state: .allowed, by: "Claude", reason: "the file server you set up — in March", at: now,
+                                      fingerprint: register.items[key]!.fingerprint), on: key, register: &register, now: now)
+        sync(); try workflowApplies(); _ = sync()
+        let card = try XCTUnwrap(try inbox().first { $0["text"] as? String == "Allow files?" })
+        XCTAssertEqual(card["reason"] as? String, "No decision yet.\nSuggested by Claude: allow — the file server you set up, in March")
+        let other = try XCTUnwrap(try inbox().first { $0["text"] as? String == "Allow Ollama?" })
+        XCTAssertFalse((other["reason"] as! String).contains("Suggested"))
+    }
+
+    func testALaterSuggestionPutsUpAFreshCardAndTheOldAnswerStillCounts() throws {
+        // The card goes up with no suggestion and gets its code.
+        let out0 = try answer { _ in "nothing yet" }
+        XCTAssertTrue(out0.decisions.isEmpty)
+        let key = "mcp:claude-code:user:files"
+        let first = try XCTUnwrap(cardCodes["Allow files?"])
+        link.tasks[key]!.closed = false
+        try snapshot([["id": link.tasks[key]!.taskID, "status": "To Do", "comments": []]])
+        // An assistant suggests afterwards: one more card, with the line.
+        _ = Suggest.record(Suggestion(state: .denied, by: "Claude", reason: "nothing uses it", at: now.addingTimeInterval(90),
+                                      fingerprint: register.items[key]!.fingerprint), on: key, register: &register, now: now)
+        _ = sync(later: 120)
+        let fresh = try inbox().filter { $0["op"] as? String == "ask_decision" && $0["text"] as? String == "Allow files?" }
+        XCTAssertEqual(fresh.count, 1)
+        XCTAssertTrue((fresh[0]["reason"] as! String).hasSuffix("Suggested by Claude: refuse — nothing uses it"))
+        _ = sync(later: 180)
+        XCTAssertEqual(try inbox().filter { $0["op"] as? String == "ask_decision" }.count, 1, "the same suggestion asks once")
+        // The person answers the first card: still theirs to answer.
+        try snapshot([["id": link.tasks[key]!.taskID, "status": "Completed", "comments": [
+            ["id": "c9", "author": "Me", "text": "🗳 Decided \(first): allow"]]]])
+        let out = sync(later: 240)
+        XCTAssertEqual(out.decisions.map(\.type), [.allowed])
+    }
+
     func testParseDecided() {
         XCTAssertEqual(WorkFlow.parseDecided("🗳 Decided K7M2: allow")?.reply.state, .allowed)
         XCTAssertNil(WorkFlow.parseDecided("🗳 Decided K7M2: allow until soon"))

@@ -8,11 +8,14 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "opticensus", targets: ["opticensus"]),
+        .executable(name: "OptiCensusBar", targets: ["OptiCensusBar"]),
         .library(name: "OptiCensusCore", targets: ["OptiCensusCore"]),
     ],
     targets: [
         .target(name: "OptiCensusCore"),
         .executableTarget(name: "opticensus", dependencies: ["OptiCensusCore"]),
+        // The menu-bar app. scripts/make-app.sh wraps it as OptiCensus.app.
+        .executableTarget(name: "OptiCensusBar", dependencies: ["OptiCensusCore"]),
         .testTarget(name: "OptiCensusCoreTests", dependencies: ["OptiCensusCore"]),
     ]
 )

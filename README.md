@@ -31,6 +31,10 @@ the commit and workflow that built it. Or build it yourself:
     opticensus export [--csv] [-o FILE]
     opticensus reads                   # what it reads and what it never keeps
 
+    opticensus suggest                 # a suggested answer for each undecided item; decides nothing
+    opticensus suggest ITEM allow|deny|clear [--until DATE] [--reason TEXT] [--by NAME]
+    opticensus suggest --ask COMMAND [--as NAME] [--save]
+
 `ITEM` is the six-character id from `show`, or part of a name or key. Add
 `--json` to `scan`, `show` and `diff` for machine-readable output.
 
@@ -49,6 +53,47 @@ It runs a copy of the tool kept in the store folder and writes one line per
 scan to `scan.log` there. Desktop, Documents, Downloads, iCloud folders and
 external drives are left alone unless you pass `--protected`, so a scan
 never raises a macOS permission prompt.
+
+## Suggestions
+
+A suggestion is an answer someone would give, with its reason. It never
+decides: the item stays where it is until a person allows or refuses it.
+`show`, the menu-bar app and WorkFlow's decision card all display it, and the
+suggested button is filled in.
+
+- **The rules** run at every scan and only repeat what you have already said:
+  an item that belongs with something you allowed or refused (Ollama the app,
+  `ollama` the running program), or an allowance that is ending on an item
+  that has not changed (suggested again for as long). Nothing open to the
+  network is ever suggested allowed, and an item that changed since it was
+  allowed gets no suggestion: that is the one that wants a look.
+- **An assistant**, if you name one. `opticensus suggest --ask 'claude -p' --as Claude`
+  hands the command the undecided items on its standard input (what the
+  register holds: names, paths, versions; never a key, a prompt or a file)
+  and reads back JSON: allow, deny or unsure, with one sentence. `--save`
+  asks it at every scan; `suggest --ask off` stops that. Nothing is sent
+  anywhere unless you give this command.
+- An assistant with a shell can also record one itself:
+  `opticensus suggest ITEM deny --reason "..." --by Claude`.
+
+A suggestion is dropped when the item changes or a decision is made.
+
+## The menu-bar app
+
+`scripts/make-app.sh` builds `build/OptiCensus.app`: the register in the menu
+bar (Unexpected, Needs a Decision, Allowed, Not Allowed), Allow / Allow Until /
+Refuse on each row, "Accept N suggestions", a notification when something
+appears, changes, opens to the network or comes back, a scan every hour (left
+to the launch agent when `schedule install` has one), Open at Login, and the
+"what it reads" page. It uses the same register folder as the command-line
+tool, which rides inside the app at `Contents/Helpers/opticensus`.
+
+The build is ad-hoc signed and runs on the Mac that built it. Giving it to
+anyone else needs a Developer ID signature and notarisation (the commands are
+at the top of the script).
+
+    OptiCensus.app/Contents/MacOS/OptiCensus --window                 # the panel in an ordinary window
+    ... --store DIR --fixture DIR                                     # a scratch register and a fake Mac
 
 ## WorkFlow as the console
 
@@ -143,6 +188,8 @@ The tool never allows or denies anything by itself.
 - `Sources/OptiCensusCore/Signatures.swift`: what counts as AI. A
   `signatures.json` in the store folder replaces the built-in list.
 - `Sources/OptiCensusCore/Engine.swift`: folding a scan into the register.
+- `Sources/OptiCensusCore/Suggest.swift`: suggested answers (rules, an assistant).
+- `Sources/OptiCensusBar`: the menu-bar app.
 - `Sources/OptiCensusCore/Product.swift`: the name, in one place.
 - `Tests/OptiCensusCoreTests`: a fake Mac built in a temporary folder.
 

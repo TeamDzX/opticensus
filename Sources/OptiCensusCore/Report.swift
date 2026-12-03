@@ -28,6 +28,7 @@ public enum Report {
                 out.append("          " + facts.joined(separator: " · "))
                 let why = item.why(now: now)
                 if !why.isEmpty { out.append("          → \(why)") }
+                if let s = item.currentSuggestion(now: now) { out.append("          ✦ suggested: \(Suggest.line(s))") }
             }
             out.append("")
         }
@@ -108,7 +109,8 @@ public enum Report {
     public static func csv(_ register: Register, now: Date) -> String {
         let iso = ISO8601DateFormatter()
         var rows = [["id", "status", "kind", "name", "tool", "present", "open to network", "first seen", "last seen",
-                     "verdict", "until", "decided by", "reason", "why", "detail", "key"]]
+                     "verdict", "until", "decided by", "reason", "why", "detail", "key",
+                     "suggested", "suggested until", "suggested by", "suggestion reason"]]
         for i in register.sorted() {
             rows.append([
                 i.id, i.status(now: now).title, i.kind.label, i.name, i.tool ?? "",
@@ -117,6 +119,9 @@ public enum Report {
                 i.verdict?.state.rawValue ?? "", i.verdict?.until.map(iso.string) ?? "",
                 i.verdict?.by ?? "", i.verdict?.reason ?? "", i.why(now: now),
                 i.detail.keys.sorted().map { "\($0)=\(i.detail[$0]!)" }.joined(separator: "; "), i.key,
+                i.currentSuggestion(now: now).map { $0.state == .allowed ? "allow" : "refuse" } ?? "",
+                i.currentSuggestion(now: now)?.until.map(iso.string) ?? "",
+                i.currentSuggestion(now: now)?.by ?? "", i.currentSuggestion(now: now)?.reason ?? "",
             ])
         }
         return rows.map { $0.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
